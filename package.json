@@ -1,0 +1,24 @@
+{
+  "name": "order-to-audit-management-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Order-to-Audit Management System for Small Food Manufacturers",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "test": "npm --prefix backend test",
+    "prisma:push": "npm --prefix backend run prisma:push",
+    "prisma:generate": "npm --prefix backend run prisma:generate"
+  },
+  "keywords": [
+    "order-to-audit",
+    "food-manufacturing",
+    "audit-management",
+    "compliance",
+    "gst-invoicing",
+    "inventory-tracking",
+    "production-run"
+  ],
+  "author": "Pratheesh P.S"
+}

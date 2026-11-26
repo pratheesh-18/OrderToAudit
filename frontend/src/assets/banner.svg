@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" fill="none">
+  <defs>
+    <linearGradient id="bannerBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7F1D1D"/>
+      <stop offset="50%" stop-color="#B91C1C"/>
+      <stop offset="100%" stop-color="#DC2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="200" rx="16" fill="url(#bannerBg)"/>
+  <circle cx="550" cy="20" r="120" fill="#FFFFFF" fill-opacity="0.05"/>
+  <circle cx="50" cy="180" r="80" fill="#FFFFFF" fill-opacity="0.05"/>
+  <text x="40" y="80" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="28" font-weight="800" letter-spacing="1">ORDER-TO-AUDIT</text>
+  <text x="40" y="115" fill="#FEE2E2" font-family="Inter, sans-serif" font-size="14" font-weight="600">Enterprise Food Manufacturing Management System</text>
+  <text x="40" y="150" fill="#FCA5A5" font-family="Inter, sans-serif" font-size="12">Traceability • Quality Control • GST Reconciliation • Automated Audit Logs</text>
+</svg>

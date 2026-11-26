@@ -1,0 +1,16 @@
+{
+  "name": "Order-to-Audit Food Manufacturing ERP",
+  "short_name": "Order2Audit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#B91C1C",
+  "description": "Mobile-first field sales ordering & enterprise manufacturing ERP",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

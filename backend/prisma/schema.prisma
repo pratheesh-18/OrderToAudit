@@ -1,0 +1,683 @@
+// Prisma Schema for Order-to-Audit Management System
+// Milestone 05: Production and BOM Engine with Variance Analysis
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  SALESMAN
+  PRODUCTION_SUPERVISOR
+  AUDITOR
+  OWNER
+}
+
+enum MovementType {
+  OPENING_STOCK
+  PURCHASE_RECEIPT
+  PRODUCTION_ISSUE
+  PRODUCTION_RECEIPT
+  SALES_DISPATCH
+  SALES_RETURN
+  PURCHASE_RETURN
+  STOCK_ADJUSTMENT
+}
+
+enum PurchaseStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+enum ProductionStatus {
+  DRAFT
+  COMPLETED
+  CANCELLED
+}
+
+enum SalesOrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INVOICED
+  DISPATCHED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  POSTED
+  CANCELLED_BY_CREDIT_NOTE
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  NEFT_RTGS
+  CHEQUE
+  BANK_TRANSFER
+}
+
+model User {
+  id                 String              @id @default(uuid())
+  email              String              @unique
+  name               String
+  passwordHash       String
+  role               Role                @default(ADMIN)
+  department         String?
+  phone              String?
+  isActive           Boolean             @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  auditLogs          AuditLog[]
+  inventoryMovements InventoryMovement[]
+  purchaseOrders     PurchaseOrder[]
+  productionRuns     ProductionRun[]
+  salesOrdersCreated SalesOrder[]        @relation("SalesmanOrders")
+  salesOrdersApproved SalesOrder[]       @relation("ApprovedOrders")
+  salesOrdersDispatched SalesOrder[]     @relation("DispatchedOrders")
+  orderStatusChanges SalesOrderStatusHistory[]
+  invoicesCreated    Invoice[]
+  creditNotesIssued  CreditNote[]
+  dispatchesCreated  Dispatch[]
+  paymentsRecorded   Payment[]
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+// -------------------------------------------------------------
+// 1. PRODUCT MASTER (Finished Goods)
+// -------------------------------------------------------------
+model Product {
+  id                 String              @id @default(uuid())
+  name               String
+  sku                String              @unique // Product Code / SKU
+  category           String              // e.g. "Bakery", "Flours", "Snacks"
+  description        String?
+  packSize           String              // e.g. "400g", "1kg", "5kg Bag"
+  sellingPrice       Decimal             @db.Decimal(12, 2)
+  gstRate            Decimal             @db.Decimal(5, 2) // e.g. 5.00, 12.00, 18.00
+  hsnCode            String              // e.g. "1905", "1101"
+  unit               String              // "PACKET", "PIECE", "KG", "BOX"
+  reorderLevel       Decimal             @default(0) @db.Decimal(12, 2)
+  currentStock       Decimal             @default(0) @db.Decimal(12, 2)
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  boms               Bom[]
+  inventoryMovements InventoryMovement[]
+  productionRuns     ProductionRun[]
+  customerPrices     CustomerPrice[]
+  salesOrderItems    SalesOrderItem[]
+  invoiceItems       InvoiceItem[]
+  dispatchItems      DispatchItem[]
+
+  @@index([category])
+  @@index([isActive])
+  @@map("products")
+}
+
+// -------------------------------------------------------------
+// 2. CUSTOMER MASTER
+// -------------------------------------------------------------
+model Customer {
+  id            String   @id @default(uuid())
+  name          String
+  code          String   @unique // Customer Code e.g. "CUST-001"
+  customerType  String   // "Retailer" | "Distributor"
+  phone         String
+  email         String?
+  address       String
+  state         String
+  stateCode     String   // e.g. "27", "29", "33"
+  gstin         String?  // 15-character GST identification
+  placeOfSupply String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  customerPrices CustomerPrice[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  payments      Payment[]
+
+  @@index([customerType])
+  @@index([state])
+  @@index([isActive])
+  @@map("customers")
+}
+
+// -------------------------------------------------------------
+// 3. SUPPLIER MASTER
+// -------------------------------------------------------------
+model Supplier {
+  id             String          @id @default(uuid())
+  name           String
+  code           String          @unique // Supplier Code e.g. "SUPP-001"
+  contactPerson  String?
+  phone          String
+  email          String?
+  address        String
+  gstin          String?
+  state          String
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  purchaseOrders PurchaseOrder[]
+
+  @@index([state])
+  @@index([isActive])
+  @@map("suppliers")
+}
+
+// -------------------------------------------------------------
+// 4. RAW MATERIAL MASTER (Ingredients & Packaging)
+// -------------------------------------------------------------
+model RawMaterial {
+  id                  String               @id @default(uuid())
+  name                String               // e.g. "Refined Wheat Flour", "Edible Vegetable Oil"
+  code                String               @unique // Material Code e.g. "RM-FLOUR-01"
+  category            String               // "Ingredients", "Packaging", "Spices & Additives", "Consumables"
+  unit                String               // "KG", "LITER", "GRAM", "PIECE", "BOX"
+  purchaseRate        Decimal              @db.Decimal(12, 2)
+  weightedAvgRate     Decimal              @default(0) @db.Decimal(12, 4)
+  reorderLevel        Decimal              @db.Decimal(12, 2)
+  currentStock        Decimal              @default(0) @db.Decimal(12, 2)
+  isActive            Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  bomItems            BomItem[]
+  inventoryMovements  InventoryMovement[]
+  purchaseItems       PurchaseItem[]
+  productionMaterials ProductionMaterial[]
+
+  @@index([category])
+  @@index([isActive])
+  @@map("raw_materials")
+}
+
+// -------------------------------------------------------------
+// 5. BILL OF MATERIALS (BOM) / RECIPE MANAGEMENT WITH REVISIONS
+// -------------------------------------------------------------
+model Bom {
+  id             String          @id @default(uuid())
+  productId      String
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  version        Int             @default(1)
+  isActive       Boolean         @default(true) // Only 1 active BOM per product
+  batchSize      Decimal         @db.Decimal(12, 2)
+  batchUnit      String          // "KG", "PACKET", "BATCH"
+  expectedYield  Decimal         @db.Decimal(12, 2)
+  yieldUnit      String          // "PACKET", "KG", "PIECE"
+  packagingNotes String?         // Packaging instructions & specs
+  notes          String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  items          BomItem[]
+  productionRuns ProductionRun[]
+
+  @@unique([productId, version])
+  @@index([productId])
+  @@index([isActive])
+  @@map("boms")
+}
+
+model BomItem {
+  id              String      @id @default(uuid())
+  bomId           String
+  bom             Bom         @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  rawMaterialId   String
+  rawMaterial     RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Restrict)
+  quantity        Decimal     @db.Decimal(12, 3)
+  unit            String
+  isPackaging     Boolean     @default(false)
+  scrapPercentage Decimal     @default(0) @db.Decimal(5, 2)
+
+  @@index([bomId])
+  @@index([rawMaterialId])
+  @@map("bom_items")
+}
+
+// -------------------------------------------------------------
+// 6. INVENTORY MOVEMENTS (Stock Ledger)
+// -------------------------------------------------------------
+model InventoryMovement {
+  id                String       @id @default(uuid())
+  itemType          String       // "RAW_MATERIAL" | "PRODUCT"
+  rawMaterialId     String?
+  rawMaterial       RawMaterial? @relation(fields: [rawMaterialId], references: [id], onDelete: SetNull)
+  productId         String?
+  product           Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  itemName          String
+  itemCode          String
+  itemCategory      String       // "Ingredients", "Packaging", "Finished Goods", etc.
+  movementType      MovementType
+  quantityIn        Decimal      @default(0) @db.Decimal(12, 3)
+  quantityOut       Decimal      @default(0) @db.Decimal(12, 3)
+  balanceAfter      Decimal      @db.Decimal(12, 3)
+  unit              String
+  unitCost          Decimal      @default(0) @db.Decimal(12, 4)
+  totalCost         Decimal      @default(0) @db.Decimal(12, 2)
+  referenceDocument String       // e.g. "PO-2026-0001", "OP-2026-001", "ADJ-2026-001", "PR-2026-0001"
+  referenceType     String?      // "PURCHASE_ORDER", "OPENING_STOCK", "STOCK_ADJUSTMENT", "PRODUCTION_RUN", "SALES"
+  referenceId       String?
+  transactionDate   DateTime     @default(now())
+  userId            String?
+  user              User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  description       String?
+  batchNumber       String?
+  createdAt         DateTime     @default(now())
+
+  @@index([itemType])
+  @@index([movementType])
+  @@index([transactionDate])
+  @@index([rawMaterialId])
+  @@index([productId])
+  @@map("inventory_movements")
+}
+
+// -------------------------------------------------------------
+// 7. PURCHASE MANAGEMENT (Orders, Bills & Receipts)
+// -------------------------------------------------------------
+model PurchaseOrder {
+  id                  String         @id @default(uuid())
+  poNumber            String         @unique // e.g. "PO-2026-0001"
+  supplierId          String
+  supplier            Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierInvoiceNo   String?
+  orderDate           DateTime       @default(now())
+  deliveryDate        DateTime?
+  status              PurchaseStatus @default(DRAFT)
+  subtotal            Decimal        @db.Decimal(12, 2)
+  taxTotal            Decimal        @db.Decimal(12, 2)
+  totalAmount         Decimal        @db.Decimal(12, 2)
+  notes               String?
+  isPostedToInventory Boolean        @default(false)
+  postedAt            DateTime?
+  createdById         String?
+  createdBy           User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  items               PurchaseItem[]
+
+  @@index([supplierId])
+  @@index([status])
+  @@index([isPostedToInventory])
+  @@map("purchase_orders")
+}
+
+model PurchaseItem {
+  id              String        @id @default(uuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  rawMaterialId   String
+  rawMaterial     RawMaterial   @relation(fields: [rawMaterialId], references: [id], onDelete: Restrict)
+  quantity        Decimal       @db.Decimal(12, 3)
+  unit            String
+  unitPrice       Decimal       @db.Decimal(12, 2)
+  taxRate         Decimal       @default(0) @db.Decimal(5, 2)
+  taxAmount       Decimal       @default(0) @db.Decimal(12, 2)
+  totalAmount     Decimal       @db.Decimal(12, 2)
+
+  @@index([purchaseOrderId])
+  @@index([rawMaterialId])
+  @@map("purchase_items")
+}
+
+// -------------------------------------------------------------
+// 8. PRODUCTION RUNS & BATCH EXECUTION (Milestone 05)
+// -------------------------------------------------------------
+model ProductionRun {
+  id                      String               @id @default(uuid())
+  runNumber               String               @unique // e.g. "PR-2026-0001"
+  productId               String
+  product                 Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  bomId                   String
+  bom                     Bom                  @relation(fields: [bomId], references: [id], onDelete: Restrict)
+  batchMultiplier         Decimal              @default(1) @db.Decimal(12, 3) // Multiplier of recipe batch
+  batchQuantity           Decimal              @db.Decimal(12, 3) // Batch run count or quantity
+  batchUnit               String               // e.g. "BATCH", "KG"
+  expectedOutput          Decimal              @db.Decimal(12, 3) // Planned good yield
+  actualGoodOutput        Decimal              @db.Decimal(12, 3) // Actual good output produced
+  outputUnit              String               // e.g. "PACKET", "BOX"
+  yieldVariancePercentage Decimal              @db.Decimal(8, 2) // ((actualGoodOutput - expectedOutput) / expectedOutput) * 100
+  yieldStatus             String               @default("NORMAL") // "NORMAL" | "WARNING"
+  status                  ProductionStatus     @default(COMPLETED)
+  isPostedToInventory     Boolean              @default(false)
+  productionDate          DateTime             @default(now())
+  supervisorId            String?
+  supervisor              User?                @relation(fields: [supervisorId], references: [id], onDelete: SetNull)
+  notes                   String?
+  rawMaterialCost         Decimal              @default(0) @db.Decimal(12, 2)
+  packagingCost           Decimal              @default(0) @db.Decimal(12, 2)
+  labourCost              Decimal              @default(0) @db.Decimal(12, 2)
+  gasPowerCost            Decimal              @default(0) @db.Decimal(12, 2)
+  otherOverheadCost       Decimal              @default(0) @db.Decimal(12, 2)
+  totalProductionCost     Decimal              @default(0) @db.Decimal(12, 2)
+  costPerUnit             Decimal              @default(0) @db.Decimal(12, 4)
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+  materials               ProductionMaterial[]
+
+  @@index([productId])
+  @@index([bomId])
+  @@index([status])
+  @@index([isPostedToInventory])
+  @@index([productionDate])
+  @@map("production_runs")
+}
+
+model ProductionMaterial {
+  id                 String        @id @default(uuid())
+  productionRunId    String
+  productionRun      ProductionRun @relation(fields: [productionRunId], references: [id], onDelete: Cascade)
+  rawMaterialId      String
+  rawMaterial        RawMaterial   @relation(fields: [rawMaterialId], references: [id], onDelete: Restrict)
+  isPackaging        Boolean       @default(false)
+  plannedQuantity    Decimal       @db.Decimal(12, 3) // BOM quantity * batchMultiplier
+  actualQuantity     Decimal       @db.Decimal(12, 3) // Actual good quantity used
+  damagedQuantity    Decimal       @default(0) @db.Decimal(12, 3) // Damaged items (e.g. damaged pouches)
+  scrapQuantity      Decimal       @default(0) @db.Decimal(12, 3) // Scrap / wastage
+  totalConsumed      Decimal       @db.Decimal(12, 3) // Total deducted from inventory = actual + damaged + scrap
+  unit               String
+  unitCost           Decimal       @default(0) @db.Decimal(12, 4)
+  totalCost          Decimal       @default(0) @db.Decimal(12, 2)
+  varianceQuantity   Decimal       @db.Decimal(12, 3) // totalConsumed - plannedQuantity
+  variancePercentage Decimal       @db.Decimal(8, 2) // ((totalConsumed - plannedQuantity) / plannedQuantity) * 100
+  status             String        @default("NORMAL") // "NORMAL" | "WARNING" (exceeds tolerance 3%)
+  notes              String?
+
+  @@index([productionRunId])
+  @@index([rawMaterialId])
+  @@map("production_materials")
+}
+
+// -------------------------------------------------------------
+// 9. SALES ORDER MANAGEMENT & CUSTOMER PRICING (Milestone 06)
+// -------------------------------------------------------------
+model CustomerPrice {
+  id          String   @id @default(uuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customPrice Decimal  @db.Decimal(12, 2)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([customerId, productId])
+  @@index([customerId])
+  @@index([productId])
+  @@map("customer_prices")
+}
+
+model SalesOrder {
+  id                   String                    @id @default(uuid())
+  orderNumber          String                    @unique // e.g. "SO-2026-0001"
+  clientRequestId      String?                   @unique // Idempotency key for duplicate prevention & offline sync
+  customerId           String
+  customer             Customer                  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  salesmanId           String
+  salesman             User                      @relation("SalesmanOrders", fields: [salesmanId], references: [id], onDelete: Restrict)
+  orderDate            DateTime                  @default(now())
+  expectedDeliveryDate DateTime?
+  status               SalesOrderStatus          @default(PENDING)
+  subtotal             Decimal                   @db.Decimal(12, 2)
+  taxTotal             Decimal                   @db.Decimal(12, 2)
+  totalAmount          Decimal                   @db.Decimal(12, 2)
+  notes                String?
+  rejectionReason      String?
+  approvedById         String?
+  approvedBy           User?                     @relation("ApprovedOrders", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedAt           DateTime?
+  dispatchedById       String?
+  dispatchedBy         User?                     @relation("DispatchedOrders", fields: [dispatchedById], references: [id], onDelete: SetNull)
+  dispatchedAt         DateTime?
+  isStockDeducted      Boolean                   @default(false)
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  items                SalesOrderItem[]
+  statusHistory        SalesOrderStatusHistory[]
+  invoices             Invoice[]
+  dispatches           Dispatch[]
+
+  @@index([customerId])
+  @@index([salesmanId])
+  @@index([status])
+  @@index([orderDate])
+  @@map("sales_orders")
+}
+
+model SalesOrderItem {
+  id            String     @id @default(uuid())
+  salesOrderId  String
+  salesOrder    SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity      Decimal    @db.Decimal(12, 3)
+  unit          String
+  unitPrice     Decimal    @db.Decimal(12, 2)
+  isCustomPrice Boolean    @default(false)
+  gstRate       Decimal    @db.Decimal(5, 2)
+  taxAmount     Decimal    @db.Decimal(12, 2)
+  lineTotal     Decimal    @db.Decimal(12, 2)
+
+  @@index([salesOrderId])
+  @@index([productId])
+  @@map("sales_order_items")
+}
+
+model SalesOrderStatusHistory {
+  id           String            @id @default(uuid())
+  salesOrderId String
+  salesOrder   SalesOrder        @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  fromStatus   SalesOrderStatus?
+  toStatus     SalesOrderStatus
+  changedById  String?
+  changedBy    User?             @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  reason       String?
+  changedAt    DateTime          @default(now())
+
+  @@index([salesOrderId])
+  @@index([changedAt])
+  @@map("sales_order_status_history")
+}
+
+// -------------------------------------------------------------
+// 10. GST BILLING, CREDIT NOTES, DISPATCH & PAYMENTS (Milestone 07)
+// -------------------------------------------------------------
+model Invoice {
+  id                String        @id @default(uuid())
+  invoiceNumber     String        @unique // e.g. "INV/2026-27/0001"
+  financialYear     String        // e.g. "2026-27"
+  invoiceDate       DateTime      @default(now())
+  salesOrderId      String?
+  salesOrder        SalesOrder?   @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  customerId        String
+  customer          Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  sellerName        String
+  sellerAddress     String
+  sellerState       String
+  sellerStateCode   String
+  sellerGstin       String
+  customerName      String
+  customerAddress   String
+  customerState     String
+  customerStateCode String
+  customerGstin     String?
+  placeOfSupply     String
+  isInterstate      Boolean       @default(false)
+  taxableTotal      Decimal       @db.Decimal(12, 2)
+  cgstTotal         Decimal       @default(0) @db.Decimal(12, 2)
+  sgstTotal         Decimal       @default(0) @db.Decimal(12, 2)
+  igstTotal         Decimal       @default(0) @db.Decimal(12, 2)
+  taxTotal          Decimal       @db.Decimal(12, 2)
+  grandTotal        Decimal       @db.Decimal(12, 2)
+  paidAmount        Decimal       @default(0) @db.Decimal(12, 2)
+  outstandingAmount Decimal       @db.Decimal(12, 2)
+  status            InvoiceStatus @default(POSTED)
+  paymentStatus     PaymentStatus @default(UNPAID)
+  notes             String?
+  createdById       String?
+  createdBy         User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  items             InvoiceItem[]
+  creditNote        CreditNote?
+  dispatches        Dispatch[]
+  payments          Payment[]
+
+  @@index([financialYear])
+  @@index([customerId])
+  @@index([salesOrderId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id                 String   @id @default(uuid())
+  invoiceId          String
+  invoice            Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productName        String
+  sku                String
+  hsnCode            String
+  quantity           Decimal  @db.Decimal(12, 3)
+  dispatchedQuantity Decimal  @default(0) @db.Decimal(12, 3)
+  unit               String
+  rate               Decimal  @db.Decimal(12, 2)
+  taxableValue       Decimal  @db.Decimal(12, 2)
+  gstRate            Decimal  @db.Decimal(5, 2)
+  cgstRate           Decimal  @default(0) @db.Decimal(5, 2)
+  cgstAmount         Decimal  @default(0) @db.Decimal(12, 2)
+  sgstRate           Decimal  @default(0) @db.Decimal(5, 2)
+  sgstAmount         Decimal  @default(0) @db.Decimal(12, 2)
+  igstRate           Decimal  @default(0) @db.Decimal(5, 2)
+  igstAmount         Decimal  @default(0) @db.Decimal(12, 2)
+  lineTotal          Decimal  @db.Decimal(12, 2)
+
+  @@index([invoiceId])
+  @@index([productId])
+  @@map("invoice_items")
+}
+
+model CreditNote {
+  id               String   @id @default(uuid())
+  creditNoteNumber String   @unique // e.g. "CN/2026-27/0001"
+  financialYear    String
+  invoiceId        String   @unique
+  invoice          Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  reason           String
+  creditAmount     Decimal  @db.Decimal(12, 2)
+  issuedById       String?
+  issuedBy         User?    @relation(fields: [issuedById], references: [id], onDelete: SetNull)
+  issuedAt         DateTime @default(now())
+
+  @@index([financialYear])
+  @@map("credit_notes")
+}
+
+model Dispatch {
+  id             String         @id @default(uuid())
+  dispatchNumber String         @unique // e.g. "DSP-2026-0001"
+  salesOrderId   String?
+  salesOrder     SalesOrder?    @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  invoiceId      String?
+  invoice        Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  dispatchDate   DateTime       @default(now())
+  vehicleNumber  String?
+  transporter    String?
+  lrNumber       String?
+  notes          String?
+  dispatchedById String?
+  dispatchedBy   User?          @relation(fields: [dispatchedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+  items          DispatchItem[]
+
+  @@index([salesOrderId])
+  @@index([invoiceId])
+  @@index([dispatchDate])
+  @@map("dispatches")
+}
+
+model DispatchItem {
+  id         String   @id @default(uuid())
+  dispatchId String
+  dispatch   Dispatch @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity   Decimal  @db.Decimal(12, 3)
+  unit       String
+
+  @@index([dispatchId])
+  @@index([productId])
+  @@map("dispatch_items")
+}
+
+model Payment {
+  id              String      @id @default(uuid())
+  paymentNumber   String      @unique // e.g. "PAY-2026-0001"
+  invoiceId       String
+  invoice         Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  amount          Decimal     @db.Decimal(12, 2)
+  paymentDate     DateTime    @default(now())
+  paymentMode     PaymentMode
+  referenceNumber String?
+  notes           String?
+  recordedById    String?
+  recordedBy      User?       @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime    @default(now())
+
+  @@index([invoiceId])
+  @@index([customerId])
+  @@index([paymentDate])
+  @@map("payments")
+}
+
+// -------------------------------------------------------------
+// 11. AUDIT & SYSTEM CONFIG
+// -------------------------------------------------------------
+model AuditLog {
+  id         String   @id @default(uuid())
+  action     String
+  entityType String
+  entityId   String?
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  metadata   Json?
+  timestamp  DateTime @default(now())
+
+  @@index([action])
+  @@index([entityType])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  category  String   @default("general")
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}

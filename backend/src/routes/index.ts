@@ -1,0 +1,40 @@
+import { Router } from 'express';
+import healthRoutes from './health.routes';
+import authRoutes from './auth.routes';
+import userRoutes from './user.routes';
+import productRoutes from './product.routes';
+import customerRoutes from './customer.routes';
+import supplierRoutes from './supplier.routes';
+import rawMaterialRoutes from './rawMaterial.routes';
+import bomRoutes from './bom.routes';
+import inventoryRoutes from './inventory.routes';
+import purchaseRoutes from './purchase.routes';
+import productionRoutes from './production.routes';
+import salesOrderRoutes from './salesOrder.routes';
+import invoiceRoutes from './invoice.routes';
+import dispatchRoutes from './dispatch.routes';
+import paymentRoutes from './payment.routes';
+import costingRoutes from './costing.routes';
+import reportRoutes from './report.routes';
+
+const router = Router();
+
+router.use('/health', healthRoutes);
+router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
+router.use('/products', productRoutes);
+router.use('/customers', customerRoutes);
+router.use('/suppliers', supplierRoutes);
+router.use('/raw-materials', rawMaterialRoutes);
+router.use('/boms', bomRoutes);
+router.use('/inventory', inventoryRoutes);
+router.use('/purchases', purchaseRoutes);
+router.use('/production', productionRoutes);
+router.use('/sales-orders', salesOrderRoutes);
+router.use('/invoices', invoiceRoutes);
+router.use('/dispatches', dispatchRoutes);
+router.use('/payments', paymentRoutes);
+router.use('/costing', costingRoutes);
+router.use('/reports', reportRoutes);
+
+export default router;
